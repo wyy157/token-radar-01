@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Token Launch Radar</h1>
+    <p class="sub" id="sub"></p>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+<main class="layout">
+  <section class="board">
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search name, slug, category, chain" aria-label="Search">
+      <select id="cat" aria-label="Category"></select>
+      <select id="chain" aria-label="Chain"></select>
+      <label class="chk"><input type="checkbox" id="wl"> Watchlist only</label>
+      <span id="count" class="count"></span>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr id="head"></tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+  </section>
+  <aside class="detail" id="detail" aria-live="polite"></aside>
+</main>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
