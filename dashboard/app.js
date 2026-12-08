@@ -1,123 +1,199 @@
+// Token Launch Radar dashboard: renders window.RADAR (written by main.ts)
+// as a sortable, filterable board with a per-protocol detail panel.
+// No network, no framework: plain DOM code over the data script.
 (function () {
-  var R = window.RADAR, rows = R.rows;
-  var $ = function (id) { return document.getElementById(id); };
-  var st = { q: '', cat: '', chain: '', wl: false, key: 'rank', dir: 1, sel: null };
-  var cols = [
-    ['rank', 'Rank', 'n'], ['name', 'Protocol', ''], ['category', 'Category', ''],
-    ['tvl_usd', 'TVL', 'n'], ['change_7d', '7d', 'n'], ['age_days', 'Age (d)', 'n'],
-    ['implied_value_usd', 'Implied value', 'n']
+  var DATA = window.RADAR;
+  var ROWS = DATA.rows;
+  var byId = function (id) { return document.getElementById(id); };
+
+  var filters = { text: '', category: '', chain: '', watchlistOnly: false, sortKey: 'rank', sortDir: 1, selected: null };
+
+  var COLUMNS = [
+    { key: 'rank', label: 'Rank', num: true },
+    { key: 'name', label: 'Protocol', num: false },
+    { key: 'category', label: 'Category', num: false },
+    { key: 'tvl_usd', label: 'TVL', num: true },
+    { key: 'change_7d', label: '7d', num: true },
+    { key: 'age_days', label: 'Age (d)', num: true },
+    { key: 'implied_value_usd', label: 'Implied value', num: true },
   ];
-  function money(n) {
+
+  function usd(n) {
     if (n == null) return 'n/a';
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
     if (n >= 1e3) return '$' + (n / 1e3).toFixed(0) + 'K';
     return '$' + n;
   }
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
+  function tag(name, cls, text) {
+    var node = document.createElement(name);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
   }
-  function fill(sel, label, vals) {
-    sel.textContent = '';
-    var o = el('option', '', label); o.value = ''; sel.appendChild(o);
-    vals.forEach(function (v) { var x = el('option', '', v); x.value = v; sel.appendChild(x); });
-  }
-  var cats = {}, chains = {};
-  rows.forEach(function (r) {
-    cats[r.category || 'Uncategorised'] = 1;
-    (r.chains || []).forEach(function (c) { chains[c] = 1; });
-  });
-  fill($('cat'), 'All categories', Object.keys(cats).sort());
-  fill($('chain'), 'All chains', Object.keys(chains).sort());
-  $('sub').textContent = 'Pre-token protocols ranked by implied value. Snapshot as of ' + R.asOf + '.';
-  var wlc = rows.filter(function (r) { return r.watchlist; }).length;
-  var top = rows[0];
-  $('stats').innerHTML = '';
-  [[rows.length, 'on board'], [wlc, 'above floor'], [money(top.implied_value_usd), 'top: ' + top.name]].forEach(function (s) {
-    var d = el('div', 'stat'); d.appendChild(el('b', '', String(s[0]))); d.appendChild(el('span', '', s[1]));
-    $('stats').appendChild(d);
-  });
-  function head() {
-    var h = $('head'); h.textContent = '';
-    cols.forEach(function (c) {
-      var th = el('th', c[2] + (st.key === c[0] ? ' on' : ''));
-      var b = el('button', '', c[1] + (st.key === c[0] ? (st.dir > 0 ? ' \u25B2' : ' \u25BC') : ''));
-      b.type = 'button';
-      b.onclick = function () {
-        if (st.key === c[0]) st.dir = -st.dir; else { st.key = c[0]; st.dir = (c[0] === 'name' || c[0] === 'category' || c[0] === 'rank') ? 1 : -1; }
-        draw();
-      };
-      th.appendChild(b); h.appendChild(th);
+  function fillSelect(select, placeholder, values) {
+    select.textContent = '';
+    var first = tag('option', '', placeholder);
+    first.value = '';
+    select.appendChild(first);
+    values.forEach(function (v) {
+      var opt = tag('option', '', v);
+      opt.value = v;
+      select.appendChild(opt);
     });
   }
-  function view() {
-    var q = st.q.toLowerCase();
-    var out = rows.filter(function (r) {
-      if (st.cat && (r.category || 'Uncategorised') !== st.cat) return false;
-      if (st.chain && (r.chains || []).indexOf(st.chain) < 0) return false;
-      if (st.wl && !r.watchlist) return false;
-      if (q) {
-        var hay = (r.name + ' ' + r.slug + ' ' + (r.category || '') + ' ' + (r.chains || []).join(' ')).toLowerCase();
-        if (hay.indexOf(q) < 0) return false;
+
+  var categories = {};
+  var chains = {};
+  ROWS.forEach(function (r) {
+    categories[r.category || 'Uncategorised'] = true;
+    (r.chains || []).forEach(function (c) { chains[c] = true; });
+  });
+  fillSelect(byId('cat'), 'All categories', Object.keys(categories).sort());
+  fillSelect(byId('chain'), 'All chains', Object.keys(chains).sort());
+
+  byId('sub').textContent = 'Pre-token protocols ranked by implied value. Snapshot as of ' + DATA.asOf + '.';
+  var onWatchlist = ROWS.filter(function (r) { return r.watchlist; }).length;
+  var stats = byId('stats');
+  stats.innerHTML = '';
+  [
+    [String(ROWS.length), 'on board'],
+    [String(onWatchlist), 'above floor'],
+    [usd(ROWS[0].implied_value_usd), 'top: ' + ROWS[0].name],
+  ].forEach(function (pair) {
+    var card = tag('div', 'stat');
+    card.appendChild(tag('b', '', pair[0]));
+    card.appendChild(tag('span', '', pair[1]));
+    stats.appendChild(card);
+  });
+
+  function renderHead() {
+    var headRow = byId('head');
+    headRow.textContent = '';
+    COLUMNS.forEach(function (col) {
+      var th = tag('th', (col.num ? 'n' : '') + (filters.sortKey === col.key ? ' on' : ''));
+      var btn = tag('button', '', col.label + (filters.sortKey === col.key ? (filters.sortDir > 0 ? ' \u25B2' : ' \u25BC') : ''));
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        if (filters.sortKey === col.key) {
+          filters.sortDir = -filters.sortDir;
+        } else {
+          filters.sortKey = col.key;
+          filters.sortDir = (col.key === 'name' || col.key === 'category' || col.key === 'rank') ? 1 : -1;
+        }
+        renderBoard();
+      });
+      th.appendChild(btn);
+      headRow.appendChild(th);
+    });
+  }
+
+  function filteredRows() {
+    var needle = filters.text.toLowerCase();
+    var list = ROWS.filter(function (r) {
+      if (filters.category && (r.category || 'Uncategorised') !== filters.category) return false;
+      if (filters.chain && (r.chains || []).indexOf(filters.chain) < 0) return false;
+      if (filters.watchlistOnly && !r.watchlist) return false;
+      if (needle) {
+        var haystack = (r.name + ' ' + r.slug + ' ' + (r.category || '') + ' ' + (r.chains || []).join(' ')).toLowerCase();
+        if (haystack.indexOf(needle) < 0) return false;
       }
       return true;
     });
-    var k = st.key;
-    out.sort(function (a, b) {
-      var x = a[k], y = b[k];
+    var key = filters.sortKey;
+    list.sort(function (a, b) {
+      var x = a[key];
+      var y = b[key];
       if (x == null && y == null) return a.rank - b.rank;
       if (x == null) return 1;
       if (y == null) return -1;
-      var c = typeof x === 'string' ? x.localeCompare(y) : x - y;
-      return c * st.dir || a.rank - b.rank;
+      var cmp = typeof x === 'string' ? x.localeCompare(y) : x - y;
+      return cmp * filters.sortDir || a.rank - b.rank;
     });
-    return out;
+    return list;
   }
-  function draw() {
-    head();
-    var v = view(), b = $('body'); b.textContent = '';
-    v.forEach(function (r) {
-      var tr = el('tr', r.slug === st.sel ? 'sel' : '');
+
+  function renderBoard() {
+    renderHead();
+    var visible = filteredRows();
+    var tbody = byId('body');
+    tbody.textContent = '';
+    visible.forEach(function (r) {
+      var tr = tag('tr', r.slug === filters.selected ? 'sel' : '');
       tr.tabIndex = 0;
-      var n = el('td', 'n', String(r.rank));
-      var nm = el('td', '', r.name);
-      if (r.watchlist) nm.appendChild(el('span', 'tag', 'watchlist'));
-      var ch = r.change_7d;
-      var c7 = el('td', 'n ' + (ch > 0 ? 'up' : ch < 0 ? 'down' : ''), ch == null ? 'n/a' : (ch > 0 ? '+' : '') + ch.toFixed(1) + '%');
-      [n, nm, el('td', '', r.category || 'Uncategorised'), el('td', 'n', money(r.tvl_usd)), c7,
-        el('td', 'n', String(r.age_days)), el('td', 'n', money(r.implied_value_usd))].forEach(function (t) { tr.appendChild(t); });
-      var go = function () { st.sel = r.slug; location.hash = r.slug; draw(); };
-      tr.onclick = go;
-      tr.onkeydown = function (e) { if (e.key === 'Enter') go(); };
-      b.appendChild(tr);
+      var rankCell = tag('td', 'n', String(r.rank));
+      var nameCell = tag('td', '', r.name);
+      if (r.watchlist) nameCell.appendChild(tag('span', 'tag', 'watchlist'));
+      var change = r.change_7d;
+      var changeCell = tag(
+        'td',
+        'n ' + (change > 0 ? 'up' : change < 0 ? 'down' : ''),
+        change == null ? 'n/a' : (change > 0 ? '+' : '') + change.toFixed(1) + '%',
+      );
+      var cells = [
+        rankCell,
+        nameCell,
+        tag('td', '', r.category || 'Uncategorised'),
+        tag('td', 'n', usd(r.tvl_usd)),
+        changeCell,
+        tag('td', 'n', String(r.age_days)),
+        tag('td', 'n', usd(r.implied_value_usd)),
+      ];
+      cells.forEach(function (c) { tr.appendChild(c); });
+      var pick = function () {
+        filters.selected = r.slug;
+        location.hash = r.slug;
+        renderBoard();
+      };
+      tr.addEventListener('click', pick);
+      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') pick(); });
+      tbody.appendChild(tr);
     });
-    $('count').textContent = v.length + ' of ' + rows.length + ' shown';
-    detail();
+    byId('count').textContent = visible.length + ' of ' + ROWS.length + ' shown';
+    renderDetail();
   }
-  function detail() {
-    var d = $('detail'); d.textContent = '';
-    var r = rows.filter(function (x) { return x.slug === st.sel; })[0];
-    if (!r) { d.appendChild(el('p', 'empty', 'Select a protocol to see its implied value breakdown and farm plan.')); return; }
-    d.appendChild(el('h2', '', '#' + r.rank + ' ' + r.name));
-    d.appendChild(el('p', 'note', r.name + ' records no token in the snapshot. ' + (r.category || 'Uncategorised') + ' on ' + ((r.chains || []).slice(0, 5).join(', ') || 'unknown chains') + '.'));
-    var kv = el('div', 'kv');
-    [['Implied value', money(r.implied_value_usd)], ['TVL', money(r.tvl_usd)], ['Multiple', r.multiple + 'x'],
-      ['Score', r.score.toFixed(3)], ['Age without token', r.age_days + ' days'], ['Listed', r.listed_at || 'n/a']].forEach(function (p) {
-      var c = el('div'); c.appendChild(el('span', '', p[0])); c.appendChild(document.createTextNode(p[1])); kv.appendChild(c);
+
+  function renderDetail() {
+    var panel = byId('detail');
+    panel.textContent = '';
+    var found = ROWS.filter(function (x) { return x.slug === filters.selected; })[0];
+    if (!found) {
+      panel.appendChild(tag('p', 'empty', 'Select a protocol to see its implied value breakdown and farm plan.'));
+      return;
+    }
+    panel.appendChild(tag('h2', '', '#' + found.rank + ' ' + found.name));
+    panel.appendChild(tag(
+      'p',
+      'note',
+      found.name + ' records no token in the snapshot. ' +
+        (found.category || 'Uncategorised') + ' on ' +
+        ((found.chains || []).slice(0, 5).join(', ') || 'unknown chains') + '.',
+    ));
+    var grid = tag('div', 'kv');
+    [
+      ['Implied value', usd(found.implied_value_usd)],
+      ['TVL', usd(found.tvl_usd)],
+      ['Multiple', found.multiple + 'x'],
+      ['Score', found.score.toFixed(3)],
+      ['Age without token', found.age_days + ' days'],
+      ['Listed', found.listed_at || 'n/a'],
+    ].forEach(function (pair) {
+      var cell = tag('div');
+      cell.appendChild(tag('span', '', pair[0]));
+      cell.appendChild(document.createTextNode(pair[1]));
+      grid.appendChild(cell);
     });
-    d.appendChild(kv);
-    d.appendChild(el('h3', '', 'Farm steps'));
-    var ol = el('ol');
-    r.farm_steps.forEach(function (s) { ol.appendChild(el('li', '', s)); });
-    d.appendChild(ol);
+    panel.appendChild(grid);
+    panel.appendChild(tag('h3', '', 'Farm steps'));
+    var list = tag('ol');
+    found.farm_steps.forEach(function (s) { list.appendChild(tag('li', '', s)); });
+    panel.appendChild(list);
   }
-  $('q').oninput = function (e) { st.q = e.target.value; draw(); };
-  $('cat').onchange = function (e) { st.cat = e.target.value; draw(); };
-  $('chain').onchange = function (e) { st.chain = e.target.value; draw(); };
-  $('wl').onchange = function (e) { st.wl = e.target.checked; draw(); };
-  if (location.hash.length > 1) st.sel = decodeURIComponent(location.hash.slice(1));
-  draw();
+
+  byId('q').addEventListener('input', function (e) { filters.text = e.target.value; renderBoard(); });
+  byId('cat').addEventListener('change', function (e) { filters.category = e.target.value; renderBoard(); });
+  byId('chain').addEventListener('change', function (e) { filters.chain = e.target.value; renderBoard(); });
+  byId('wl').addEventListener('change', function (e) { filters.watchlistOnly = e.target.checked; renderBoard(); });
+  if (location.hash.length > 1) filters.selected = decodeURIComponent(location.hash.slice(1));
+  renderBoard();
 })();
